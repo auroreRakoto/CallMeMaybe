@@ -61,9 +61,8 @@ if __name__ == "__main__":
     start = time.time()
     try:
         main()
-    except Exception as error:
-        print(error)
-    # checking compile time
+    except Exception:
+        import traceback
+        traceback.print_exc()
     end = time.time()
     print(f"time to compile : {end - start:.2f}s")
-
