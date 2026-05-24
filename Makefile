@@ -7,24 +7,12 @@ VENV_DIR    = .venv
 UV_CACHE    = .cache/uv-cache
 
 install:
-	UV_PROJECT_ENVIRONMENT=$(VENV_DIR) \
-	UV_CACHE_DIR=$(UV_CACHE) \
-	UV_LINK_MODE=copy \
 	$(MANAGER) sync
 
-	UV_PROJECT_ENVIRONMENT=$(VENV_DIR) \
-	UV_CACHE_DIR=$(UV_CACHE) \
-	$(MANAGER) add torch transformers huggingface-hub pydantic numpy
-
 run:
-# 	UV_PROJECT_ENVIRONMENT=$(VENV_DIR) \
-# 	UV_CACHE_DIR=$(UV_CACHE) \
-	$(MANAGER) run $(EXEC) -m $(PACKAGE)
 	$(MANAGER) run $(EXEC) -m $(PACKAGE)
 
 debug:
-	UV_PROJECT_ENVIRONMENT=$(VENV_DIR) \
-	UV_CACHE_DIR=$(UV_CACHE) \
 	$(MANAGER) run $(EXEC) -m pdb -m $(PACKAGE)
 
 clean:
@@ -34,8 +22,7 @@ clean:
 	rm -rf __pycache__
 
 lint:
-	UV_PROJECT_ENVIRONMENT=$(VENV_DIR) \
-	UV_CACHE_DIR=$(UV_CACHE) \
-	$(MANAGER) run ruff check .
+	$(MANAGER) run flake8 .
+	$(MANAGER) run mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
 .PHONY: install run debug clean lint

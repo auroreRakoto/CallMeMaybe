@@ -34,11 +34,11 @@ def main():
         raise ValueError(f"Argument error: {error}")
 
     try:
-        functions = load_json()
-        prompts = load_json()
+        functions = load_json(args.functions_definition)
+        prompts = load_json(args.input)
     except OSError as error:
         raise OSError(f"File error: {error}")
-    except Exception as error: # change to json error
+    except Exception as error:  # change to json error
         raise Exception(f"JSON error: {error}")
 
     try:
