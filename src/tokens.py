@@ -4,20 +4,31 @@ import torch
 
 def to_token_id_list(token_ids: Any) -> list[int]:
     """Convert SDK token ids output to a plain Python list of integers."""
+    
+
     if isinstance(token_ids, torch.Tensor):
-        return [int(token_id) for token_id in token_ids.reshape(-1).cpu().tolist()]
+        token_ids = token_ids.reshape(-1).cpu().tolist()
+
+        result: list[int] = []
+        
+        for token_id in token_ids:
+            result.append(int(token_id))
+
+        return result
 
     if isinstance(token_ids, list):
         result: list[int] = []
 
         for token_id in token_ids:
             if isinstance(token_id, torch.Tensor):
-                result.extend(
-                    int(value)
-                    for value in token_id.reshape(-1).cpu().tolist()
-                )
+                token_id = token_id.reshape(-1).cpu().tolist()
+
+                for value in token_id:
+                    result.append(int(value))
+
             elif isinstance(token_id, list):
-                result.extend(int(value) for value in token_id)
+                for value in token_id:
+                    result.append(int(value))
             else:
                 result.append(int(token_id))
 
