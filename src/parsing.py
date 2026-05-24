@@ -2,7 +2,6 @@ from pathlib import Path
 from pydantic import BaseModel
 
 
-
 class ProgramArgs(BaseModel):
     """Stores paths received from command-line arguments."""
 
@@ -22,17 +21,7 @@ class Parser:
 
     @staticmethod
     def parse_args(argv: list[str]) -> ProgramArgs:
-        """Parse command-line arguments.
-
-        Args:
-            argv: Arguments received from sys.argv.
-
-        Returns:
-            ProgramArgs: Parsed paths.
-
-        Raises:
-            ValueError: If an option is unknown or missing its value.
-        """
+        """Parse command-line arguments."""
         parsed_args: dict[str, Path] = {}
 
         index = 1

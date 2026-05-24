@@ -1,68 +1,63 @@
-from pathlib import Path
-import json
+import sys
+import time
+import traceback
+
 from llm_sdk.llm_sdk import Small_LLM_Model
 
-from typing import Any
-
 from src.parsing import Parser
-from src.process import Process
-
-import time
-import sys
-
-def load_json(path: Path) -> list[dict[str, Any]]:
-    with path.open("r", encoding="utf-8") as file:
-        data = json.load(file)
-
-    if not isinstance(data, list):
-        raise ValueError(f"{path} must contain a JSON array")
-
-    return data
-
-def save_json(path: Path, data: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(data, file, indent=4)
+from src.json_files import load_json, save_json
+from src.process import ProcessPrompts
+from src.functions import FunctionClass
+from src.parameters import ParameterClass
 
 
-def main():
+def main() -> None:
     try:
         args = Parser.parse_args(sys.argv)
     except ValueError as error:
-        raise ValueError(f"Argument error: {error}")
+        raise ValueError(f"Argument error: {error}") from error
 
     try:
         functions = load_json(args.functions_definition)
         prompts = load_json(args.input)
     except OSError as error:
-        raise OSError(f"File error: {error}")
-    except Exception as error:  # change to json error
-        raise Exception(f"JSON error: {error}")
+        raise OSError(f"File error: {error}") from error
+    except Exception as error:
+        raise Exception(f"JSON error: {error}") from error
 
     try:
         model = Small_LLM_Model()
-        process = Process(
+
+        functionClass = FunctionClass(
             model=model,
             functions=functions,
-            prompts=prompts
         )
+
+        parameter_extractor = ParameterClass()
+
+        process = ProcessPrompts(
+            functionClass=functionClass,
+            parametersClass=parameter_extractor,
+            prompts=prompts,
+        )
+
         results = process.process_all()
     except Exception as error:
-        raise Exception(f"Error {error}")
+        raise Exception(f"Processing error: {error}") from error
 
     try:
         save_json(args.output, results)
     except Exception as error:
-        raise Exception(f"Output error: {error}")
-   
+        raise Exception(f"Output error: {error}") from error
+
 
 if __name__ == "__main__":
     start = time.time()
+
     try:
         main()
     except Exception:
-        import traceback
         traceback.print_exc()
+
     end = time.time()
-    print(f"time to compile : {end - start:.2f}s")
+    print(f"time to run: {end - start:.2f}s")

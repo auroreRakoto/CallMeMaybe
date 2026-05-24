@@ -18,6 +18,13 @@
 ☐ Ajouter le Makefile
 ☐ Écrire le README
 
+validation:
+    1. make lint
+    2. validation des paramètres
+    3. README complet
+    ☐ .gitignore propre
+    5. tests avec prompts variés
+
 what to do:
     ☐ Research
     ☐ add eval pdf to git
