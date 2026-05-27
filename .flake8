@@ -1,0 +1,10 @@
+[flake8]
+exclude =
+    .venv,
+    __pycache__,
+    .git,
+    .mypy_cache,
+    data,
+    llm_sdk,
+    Resources
+max-line-length = 88
