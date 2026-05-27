@@ -1,6 +1,5 @@
 import sys
 import time
-import traceback
 
 from llm_sdk.llm_sdk import Small_LLM_Model
 
@@ -56,8 +55,9 @@ if __name__ == "__main__":
 
     try:
         main()
-    except Exception:
-        traceback.print_exc()
+    except Exception as error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
 
     end = time.time()
     print(f"time to run: {end - start:.2f}s")

@@ -1,10 +1,19 @@
 from typing import Any
-import torch
+import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from llm_sdk.llm_sdk import Small_LLM_Model
 
 from src.tokens import to_token_id_list, normalize_logits
+
+
+def log_softmax(values: np.ndarray) -> np.ndarray:
+    """Compute a numerically stable log softmax with numpy."""
+    max_value = float(np.max(values))
+    shifted_values = values - max_value
+    log_sum = float(np.log(np.sum(np.exp(shifted_values))))
+    result: np.ndarray = shifted_values - log_sum
+    return result
 
 
 class FunctionClass(BaseModel):
@@ -56,7 +65,9 @@ class FunctionClass(BaseModel):
         base_prompt = self.build_prompt(prompt)
 
         prefix_ids = to_token_id_list(self.model.encode(base_prompt))
-        candidate_ids = to_token_id_list(self.model.encode(f" {function_name}"))
+        candidate_ids = to_token_id_list(
+            self.model.encode(f" {function_name}")
+        )
 
         if len(prefix_ids) == 0 or len(candidate_ids) == 0:
             return float("-inf")
@@ -68,20 +79,18 @@ class FunctionClass(BaseModel):
             logits_raw = self.model.get_logits_from_input_ids(current_ids)
             logits = normalize_logits(logits_raw)
 
-            if logits.dim() == 3:
+            if logits.ndim == 3:
                 next_token_logits = logits[0, -1, :]
-            elif logits.dim() == 2:
+            elif logits.ndim == 2:
                 next_token_logits = logits[-1, :]
-            elif logits.dim() == 1:
+            elif logits.ndim == 1:
                 next_token_logits = logits
             else:
-                raise ValueError(
-                    f"Unexpected logits shape: {tuple(logits.shape)}"
-                )
+                raise ValueError(f"Unexpected logits shape: {logits.shape}")
 
             token_index = int(token_id)
-            log_probs = torch.log_softmax(next_token_logits, dim=-1)
-            score += float(log_probs[token_index].item())
+            token_log_probs = log_softmax(next_token_logits)
+            score += float(token_log_probs[token_index])
 
             current_ids.append(token_index)
 

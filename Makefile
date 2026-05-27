@@ -22,7 +22,7 @@ clean:
 	rm -rf __pycache__
 
 lint:
-	$(MANAGER) run flake8 .
-	$(MANAGER) run mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	uv run flake8 .
+	uv run mypy . --exclude 'llm_sdk|.venv|data' --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
 .PHONY: install run debug clean lint
