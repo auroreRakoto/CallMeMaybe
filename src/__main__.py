@@ -5,14 +5,14 @@ from llm_sdk.llm_sdk import Small_LLM_Model
 
 from src.constrained_decoding import ConstrainedDecoder
 from src.json_files import load_json, save_json
-from src.parsing_args import Parser
+from src.parsing_args import parse_args
 from src.process import ProcessPrompts
 
 
 def main() -> None:
     """Run the function calling pipeline."""
     try:
-        args = Parser.parse_args(sys.argv)
+        args = parse_args(sys.argv)
     except ValueError as error:
         raise ValueError(f"Argument error: {error}") from error
 

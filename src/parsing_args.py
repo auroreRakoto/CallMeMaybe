@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from pydantic import BaseModel
 
 
@@ -10,38 +11,35 @@ class ProgramArgs(BaseModel):
     output: Path = Path("data/output/function_calling_results.json")
 
 
-class Parser:
-    """Parses command-line arguments for the function calling project."""
+VALID_OPTIONS = {
+    "--functions_definition": "functions_definition",
+    "--input": "input",
+    "--output": "output",
+}
 
-    VALID_OPTIONS = {
-        "--functions_definition": "functions_definition",
-        "--input": "input",
-        "--output": "output",
-    }
 
-    @staticmethod
-    def parse_args(argv: list[str]) -> ProgramArgs:
-        """Parse command-line arguments."""
-        parsed_args: dict[str, Path] = {}
+def parse_args(argv: list[str]) -> ProgramArgs:
+    """Parse command-line arguments."""
+    parsed_args: dict[str, Path] = {}
 
-        index = 1
-        while index < len(argv):
-            option = argv[index]
+    index = 1
+    while index < len(argv):
+        option = argv[index]
 
-            if option not in Parser.VALID_OPTIONS:
-                raise ValueError(f"Unknown option: {option}")
+        if option not in VALID_OPTIONS:
+            raise ValueError(f"Unknown option: {option}")
 
-            if index + 1 >= len(argv):
-                raise ValueError(f"Missing value after {option}")
+        if index + 1 >= len(argv):
+            raise ValueError(f"Missing value after {option}")
 
-            value = argv[index + 1]
+        value = argv[index + 1]
 
-            if value.startswith("--"):
-                raise ValueError(f"Missing value after {option}")
+        if value.startswith("--"):
+            raise ValueError(f"Missing value after {option}")
 
-            field_name = Parser.VALID_OPTIONS[option]
-            parsed_args[field_name] = Path(value)
+        field_name = VALID_OPTIONS[option]
+        parsed_args[field_name] = Path(value)
 
-            index += 2
+        index += 2
 
-        return ProgramArgs(**parsed_args)
+    return ProgramArgs(**parsed_args)

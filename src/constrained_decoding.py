@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from llm_sdk.llm_sdk import Small_LLM_Model
 
 from src.tokens import normalize_logits, to_token_id_list
+from src.functions import FunctionClass
 
 
 class ConstrainedDecoder(BaseModel):
@@ -19,8 +20,8 @@ class ConstrainedDecoder(BaseModel):
     model: Small_LLM_Model
     functions: list[dict[str, Any]]
 
-    max_candidates: int = 256
-    max_values_per_parameter: int = 6
+    max_candidates: int = 1024
+    max_values_per_parameter: int = 10
 
     def build_context_prompt(self, user_prompt: str) -> str:
         """Build the prompt used as context before constrained decoding."""
@@ -171,6 +172,34 @@ class ConstrainedDecoder(BaseModel):
             return [{}]
 
         return [None]
+
+    def build_candidates_for_function(
+        self,
+        prompt: str,
+        function_definition: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Build valid JSON candidates for one selected function."""
+        function_name = str(function_definition.get("name", ""))
+        parameter_objects = self.build_parameter_objects(
+            prompt,
+            function_definition,
+        )
+
+        candidates: list[dict[str, Any]] = []
+
+        for parameters in parameter_objects:
+            candidates.append(
+                {
+                    "prompt": prompt,
+                    "name": function_name,
+                    "parameters": parameters,
+                }
+            )
+
+            if len(candidates) >= self.max_candidates:
+                break
+
+        return candidates
 
     def build_parameter_objects(
         self,
@@ -342,8 +371,21 @@ class ConstrainedDecoder(BaseModel):
 
     def decode_prompt(self, prompt: str) -> dict[str, Any]:
         """Decode one prompt into a valid function call."""
+        function_selector = FunctionClass(
+            model=self.model,
+            functions=self.functions,
+        )
+
+        selected_function_name = function_selector.choose_function(prompt)
+        selected_function = function_selector.get_function_by_name(
+            selected_function_name,
+        )
+
         context_prompt = self.build_context_prompt(prompt)
-        candidates = self.build_valid_call_candidates(prompt)
+        candidates = self.build_candidates_for_function(
+            prompt=prompt,
+            function_definition=selected_function,
+        )
 
         return self.constrained_decode_from_candidates(
             context_prompt,
