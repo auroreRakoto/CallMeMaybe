@@ -1,4 +1,4 @@
-*This project has been created as part of the 42 curriculum by c'equt qurrqkot.*
+*This project has been created as part of the 42 curriculum by aurrakot.*
 
 # CallMeMaybe — Function calling with constrained decoding
 
