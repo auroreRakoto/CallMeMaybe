@@ -3,43 +3,87 @@
 # CallMeMaybe — Function calling with constrained decoding
 
 ## Description
-CallMeMaybe is a Python project that demonstrates how to translate natural
-language prompts into structured function calls using a constrained decoding
-approach. Instead of returning human-readable answers, the system selects the
-appropriate function name and typed arguments and outputs a JSON array of calls
-to `data/output/function_calling_results.json`.
 
-The project focuses on reliability with small LLMs by constraining token
-generation to guarantee valid, schema-compliant JSON outputs.
+CallMeMaybe is a Python project that translates natural language prompts into structured function calls.
+
+Instead of answering a prompt directly, the program outputs the function that should be called and the parameters that should be passed to it.
+
+For example, given the prompt:
+
+```txt
+What is the sum of 2 and 3?
+```
+
+the program should produce a JSON object similar to:
+
+```json
+{
+    "prompt": "What is the sum of 2 and 3?",
+    "name": "fn_add_numbers",
+    "parameters": {
+        "a": 2.0,
+        "b": 3.0
+    }
+}
+```
+
+The goal of the project is to produce reliable structured output with a small language model. To do this, the project uses constrained decoding instead of asking the model to freely generate JSON.
+
+The final output is written to:
+
+```txt
+data/output/function_calling_results.json
+```
 
 ## Instructions
 
-Requirements
+### Requirements
 
-- Python 3.10+
-- `numpy`, `pydantic`
-- Development tools: `flake8`, `mypy`
+The project requires:
 
-Recommended: use a virtual environment (venv). The project uses an included
-`llm_sdk` wrapper; ensure it is placed next to `src/` if needed.
+- Python 3.10 or later
+- `uv`
+- `numpy`
+- `pydantic`
+- `flake8`
+- `mypy`
+- the provided `llm_sdk` package
 
-Common commands
+The provided `llm_sdk` depends on additional machine learning libraries such as:
 
-Install dependencies (example using pip):
+- `torch`
+- `transformers`
+- `huggingface-hub`
+- `accelerate`
+
+These libraries are present because they are required by the SDK used to access the model. The project code itself does not replace the required implementation with a custom HuggingFace or Transformers pipeline. The model interaction goes through the provided `Small_LLM_Model` wrapper.
+
+### Install dependencies
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt  # or install numpy pydantic flake8 mypy
+uv sync
 ```
 
-Run the program (default data paths):
+### Run with default paths
 
 ```bash
 uv run python -m src
 ```
 
-Run with explicit files:
+By default, the program reads:
+
+```txt
+data/input/functions_definition.json
+data/input/function_calling_tests.json
+```
+
+and writes:
+
+```txt
+data/output/function_calling_results.json
+```
+
+### Run with explicit paths
 
 ```bash
 uv run python -m src \
@@ -48,103 +92,437 @@ uv run python -m src \
   --output data/output/function_calling_results.json
 ```
 
-Lint and type-check
+### Run linting and type checking
 
 ```bash
 make lint
 ```
 
-The provided `Makefile` includes `install`, `run`, `debug`, `clean`, and
-`lint` targets as required by the subject.
+The `Makefile` provides the required project commands:
+
+- `install`
+- `run`
+- `debug`
+- `clean`
+- `lint`
+
+## Input files
+
+The program uses two JSON input files.
+
+### Function definitions
+
+The function definition file contains the available functions. Each function contains a name, a description, a parameters object, and a return type.
+
+Example:
+
+```json
+[
+    {
+        "name": "fn_add_numbers",
+        "description": "Add two numbers together and return their sum.",
+        "parameters": {
+            "a": {
+                "type": "number"
+            },
+            "b": {
+                "type": "number"
+            }
+        },
+        "returns": {
+            "type": "number"
+        }
+    }
+]
+```
+
+### Prompt tests
+
+The prompt file contains a JSON array of natural language prompts.
+
+Example:
+
+```json
+[
+    {
+        "prompt": "What is the sum of 2 and 3?"
+    },
+    {
+        "prompt": "Reverse the string 'hello'"
+    }
+]
+```
+
+## Output format
+
+The output file is a JSON array. Each object in the array contains exactly three keys:
+
+- `prompt`: the original natural language prompt
+- `name`: the selected function name
+- `parameters`: the extracted function parameters
+
+Example:
+
+```json
+[
+    {
+        "prompt": "What is the sum of 2 and 3?",
+        "name": "fn_add_numbers",
+        "parameters": {
+            "a": 2.0,
+            "b": 3.0
+        }
+    },
+    {
+        "prompt": "Reverse the string 'hello'",
+        "name": "fn_reverse_string",
+        "parameters": {
+            "s": "hello"
+        }
+    }
+]
+```
+
+The output must be valid JSON. It must not contain explanations, comments, trailing commas, or extra keys.
 
 ## Algorithm explanation
 
-Constrained decoding enforces valid JSON generation token-by-token. At each
-generation step the model logits are filtered so that only tokens that keep the
-partial output syntactically valid and schema-compliant remain selectable. The
-pipeline overview:
+The project uses a candidate-based constrained decoding approach.
 
-1. Tokenize the prompt and build initial context.
-2. At each token step, compute logits with `get_logits_from_input_ids`.
-3. Consult the vocabulary and the expected schema to determine allowed next
-   token strings (e.g., digits for numbers, quoted strings, punctuation).
-4. Mask logits for all disallowed tokens (set to -inf) and sample or take the
-   top token among allowed tokens.
-5. Continue until the JSON object for the function call is complete.
+A normal language model generates one token at a time from the full vocabulary. This is unreliable when the expected output must be valid JSON with an exact schema, because the model can produce wrong keys, invalid syntax, comments, explanations, or malformed values.
 
-This guarantees 100% parseable JSON output and enforces types defined in
-`functions_definition.json`.
+This project avoids that by building valid JSON candidates before generation and then constraining token selection to those candidates.
+
+The decoding process works as follows:
+
+1. The program loads the function definitions and the input prompts.
+2. For each prompt, the program scores the available functions using the LLM.
+3. Instead of keeping only one function, the program keeps the top 3 most likely functions.
+4. For each selected function, the program builds possible parameter objects based on the parameter types defined in `functions_definition.json`.
+5. Each possible function call is converted into a valid JSON candidate.
+6. Each candidate JSON string is encoded with the model tokenizer.
+7. During generation, the decoder keeps the list of tokens already generated.
+8. At each step, it finds which encoded candidates still match the current generated prefix.
+9. The only allowed next tokens are the next tokens of those still-valid candidates.
+10. The model logits are used to choose the best token among the allowed tokens.
+11. The process continues until one complete candidate has been generated.
+
+This means the model still influences the final choice, but it cannot generate invalid JSON. Every output returned by the constrained decoder belongs to a prebuilt valid JSON candidate.
+
+## Function selection
+
+The function to call is chosen using the LLM.
+
+The program builds a routing prompt containing the user request and the available function names with their descriptions. Each function name is scored with the model by computing token-level log probabilities. The functions are then sorted by score.
+
+The decoder keeps the top 3 function names instead of only the best one. This makes the system less fragile: if the best-scored function is wrong, the constrained decoding step can still choose a candidate from the second or third function.
+
+This avoids using a direct keyword-to-function mapping. The choice is based on the model scores.
+
+## Parameter extraction
+
+Parameter candidates are built from the user prompt and from the expected parameter types in the selected function definitions.
+
+Supported parameter types include:
+
+- `string`
+- `number`
+- `integer`
+- `boolean`
+- `array`
+- `object`
+
+The extraction strategy is simple and generic:
+
+- quoted text is used as a strong candidate for string parameters
+- useful words from the prompt are also kept as possible string candidates
+- numbers found in the prompt are used for number and integer parameters
+- words such as `true`, `false`, `yes`, `no`, `oui`, and `non` are used for boolean parameters
+- arrays can be built from quoted values
+- objects default to an empty object when no more precise structure is available
+
+The candidate generator does not hardcode answers for the provided examples. It uses the function definition schema and the values found in the prompt.
+
+## Constrained decoding details
+
+The constrained decoder does not ask the model to freely write JSON.
+
+For each candidate, the program creates a JSON string with exactly the required output structure:
+
+```json
+{
+    "prompt": "...",
+    "name": "...",
+    "parameters": {}
+}
+```
+
+This JSON candidate is encoded into token IDs. During generation, the decoder checks which candidates are still compatible with the already generated token prefix.
+
+For example, if the generated prefix matches only candidates starting with a specific function name, all candidates that no longer match are discarded from the active set. The next allowed tokens are taken only from the remaining active candidates.
+
+The model logits are still used, but only over this restricted set of allowed tokens. This guarantees that the final result is one of the valid candidates.
 
 ## Design decisions
 
-- Use `pydantic` models to validate and cast function parameters early.
-- Rely on the provided `llm_sdk` wrapper for logits and vocabulary access.
-- Keep decoding deterministic where possible to improve reproducibility.
-- Validate input files defensively and provide clear error messages instead
-  of crashing.
+### Pydantic classes
+
+The project uses pydantic models for classes that store structured data or perform validated processing. This follows the project requirement that classes use pydantic for validation.
+
+### Separate modules
+
+The implementation is split into several modules:
+
+- `__main__.py`: program entry point
+- `parsing_args.py`: command-line argument parsing
+- `json_files.py`: JSON loading and saving
+- `functions.py`: LLM-based function scoring and top function selection
+- `constrained_decoding.py`: candidate generation and constrained decoding
+- `process.py`: prompt processing pipeline
+- `tokens.py`: token ID and logits conversion helpers
+- `parameters.py`: earlier parameter extraction helper kept for reference or additional testing
+
+This separation keeps the code easier to understand, test, and explain during peer review.
+
+### Top 3 function selection
+
+Keeping only one function made the system fragile: if the router chose the wrong function, the constrained decoder could not recover.
+
+The current implementation keeps the top 3 functions. This increases the candidate set slightly, but improves reliability because constrained decoding can still select a valid call from more than one possible function.
+
+### Candidate-based constrained decoding
+
+A full JSON grammar decoder over the entire vocabulary would be more general, but also more complex. This project uses a candidate-based approach because it is easier to debug and still guarantees that the final output is valid JSON.
+
+The limitation is that the correct answer must exist in the candidate set. Therefore, candidate generation quality is important.
 
 ## Performance analysis
 
-- Accuracy target: 90%+ correct function selection on test suites.
-- JSON validity: 100% guaranteed by constrained decoding.
-- Typical runtime: should process the provided test set under minutes on
-  standard hardware; optimizations (batching, caching) can reduce latency.
+The expected goals are:
+
+- valid JSON output
+- correct output schema
+- reliable function selection
+- reasonable runtime
+- clear error handling
+
+The constrained decoding step guarantees that the produced output is valid JSON because the decoder can only complete one of the prebuilt valid candidates.
+
+The main performance cost comes from scoring functions and decoding candidates with the model. To keep runtime reasonable, the implementation limits:
+
+- the number of selected functions
+- the number of values per parameter
+- the total number of candidates
+
+Current default values:
+
+```txt
+top_functions = 3
+max_candidates = 1024
+max_values_per_parameter = 10
+```
+
+This is a compromise between reliability and speed.
+
+If the program becomes too slow, `top_functions` can be reduced to 2. If accuracy is too low for prompts with many possible values, candidate generation can be improved or the candidate limits can be increased.
+
+## Reliability
+
+The project handles common errors with clear messages.
+
+It checks for:
+
+- missing input files
+- invalid JSON files
+- JSON files that do not contain an array
+- prompts missing the `prompt` key
+- invalid or empty function definitions
+- empty candidate sets
+- unexpected model output shapes
+- output directory creation
+
+The program prints clear error messages instead of exposing unreadable tracebacks to the user.
 
 ## Challenges faced
 
-- Mapping token-level constraints to high-level JSON schema required careful
-  handling of the tokenizer edge cases (spaces, subword tokens).
-- Ensuring the small model's logits were sufficient to disambiguate tokens when
-  multiple representations exist.
+### Preventing invalid JSON
+
+Small language models can easily generate invalid JSON when asked to write structured output freely. They may add prose, forget quotes, add extra keys, or produce malformed syntax.
+
+This was solved by using constrained decoding over prebuilt valid JSON candidates.
+
+### Using token-level model scores
+
+The model works with token IDs, not directly with Python strings. The implementation therefore needs helper functions to normalize token IDs and logits returned by the SDK.
+
+### Function routing
+
+Choosing a function from natural language is difficult without hardcoding rules. The program solves this by scoring function names with the LLM. Keeping the top 3 functions makes the system more robust than choosing a single function immediately.
+
+### Candidate generation
+
+The decoder can only select candidates that were generated before decoding. If a correct parameter value is not included, constrained decoding cannot invent it later.
+
+The current solution focuses on values that appear directly in the prompt, such as quoted strings, numbers, and useful words.
+
+### Runtime
+
+More candidates improve reliability but increase runtime. The implementation uses limits to avoid generating too many candidates.
 
 ## Testing strategy
 
-- Unit tests for parsing and pydantic models (use `pytest`).
-- Integration tests that run the full pipeline against the sample inputs in
-  `data/input/` and validate `data/output/function_calling_results.json`.
-- Edge cases: empty prompts, invalid JSON inputs, missing required arguments,
-  extremely large numbers and special characters.
+The project can be tested at several levels.
+
+### Argument parsing tests
+
+Check that the program accepts:
+
+```bash
+uv run python -m src
+```
+
+and:
+
+```bash
+uv run python -m src \
+  --functions_definition data/input/functions_definition.json \
+  --input data/input/function_calling_tests.json \
+  --output data/output/function_calling_results.json
+```
+
+Also check that unknown options or missing option values produce clear errors.
+
+### JSON loading tests
+
+Check that the program handles:
+
+- valid JSON files
+- invalid JSON files
+- missing files
+- files that do not contain a JSON array
+
+### Integration tests
+
+Run the full program on sample inputs and verify that:
+
+- the output file is created
+- the output is valid JSON
+- the output is a JSON array
+- every output object contains exactly `prompt`, `name`, and `parameters`
+- every selected function name exists in the function definition file
+- every parameter name exists in the selected function definition
+- every parameter value has the expected type
+
+### Edge cases
+
+Useful edge cases include:
+
+- empty strings
+- large numbers
+- negative numbers
+- decimal numbers
+- special characters
+- prompts with several quoted strings
+- ambiguous prompts
+- missing `prompt` keys
+- functions with no parameters
+- functions with several parameters of the same type
+- boolean prompts
+- array parameters
 
 ## Example usage
 
-1. Prepare input files in `data/input/`:
+Prepare the input files:
 
-```bash
-cp data/input/function_calling_tests.json data/input/function_calling_tests.json
+```txt
+data/input/functions_definition.json
+data/input/function_calling_tests.json
 ```
 
-2. Run:
+Run the program:
 
 ```bash
-uv run python -m src --functions_definition data/input/functions_definition.json
+uv run python -m src
 ```
 
-3. Inspect results:
+Run with explicit paths:
+
+```bash
+uv run python -m src \
+  --functions_definition data/input/functions_definition.json \
+  --input data/input/function_calling_tests.json \
+  --output data/output/function_calling_results.json
+```
+
+Inspect the output:
 
 ```bash
 cat data/output/function_calling_results.json
 ```
 
-Each element in the output array has the schema:
+Run linting and type checking:
 
-```json
-{
-  "prompt": "...",
-  "name": "fn_name",
-  "parameters": { /* typed args */ }
-}
+```bash
+make lint
 ```
+
+Clean temporary files:
+
+```bash
+make clean
+```
+
+## Repository structure
+
+Expected repository structure:
+
+```txt
+.
+├── README.md
+├── Makefile
+├── pyproject.toml
+├── uv.lock
+├── .gitignore
+├── .flake8
+├── llm_sdk/
+├── src/
+│   ├── __main__.py
+│   ├── constrained_decoding.py
+│   ├── functions.py
+│   ├── json_files.py
+│   ├── parameters.py
+│   ├── parsing_args.py
+│   ├── process.py
+│   └── tokens.py
+└── data/
+    └── input/
+        ├── functions_definition.json
+        └── function_calling_tests.json
+```
+
+The `data/output/` directory should not be committed. It is generated when the program runs.
 
 ## Resources
 
-- Project subject and instructions: `en.subject.pdf` in repository root.
-- Constrained decoding and decoding algorithms: research articles on
-  constrained decoding and structured generation.
-- `pydantic` docs: https://docs.pydantic.dev/
-- `numpy` docs: https://numpy.org/
+- Project subject: `en.subject.pdf`
+- Python documentation: https://docs.python.org/3/
+- Python JSON documentation: https://docs.python.org/3/library/json.html
+- Python pathlib documentation: https://docs.python.org/3/library/pathlib.html
+- Pydantic documentation: https://docs.pydantic.dev/
+- NumPy documentation: https://numpy.org/
+- Constrained decoding and structured generation references:
+  - articles and papers about constrained decoding
+  - articles about JSON-constrained generation
+  - documentation about tokenization and logits-based decoding
 
-AI usage
+## AI usage
 
-AI assisted with drafting documentation and examples. All generated
-content was reviewed and adapted to ensure accuracy and clarity.
+AI was used as a support tool during the project.
 
+It helped with:
+
+- reviewing the project structure
+- improving documentation wording
+- identifying fragile parts of the implementation
+
+AI was not used as a replacement for understanding the project. All suggestions were reviewed, modified, and tested before being included. The final implementation remains the responsibility of the author.
