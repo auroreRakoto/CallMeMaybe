@@ -96,21 +96,24 @@ class FunctionClass(BaseModel):
 
         return score / len(candidate_ids)
 
-    def choose_function(self, prompt: str) -> str:
-        """Choose the best function using the LLM."""
+    def choose_top_functions(self, prompt: str, top_n: int) -> list[str]:
+        """Choose the top N best functions using the LLM."""
         function_names = self.get_function_names()
 
         if not function_names:
             raise ValueError("No function definitions available")
 
-        best_name = function_names[0]
-        best_score = float("-inf")
+        scored_functions: list[tuple[float, str]] = []
 
         for function_name in function_names:
             score = self.score_candidate_function(prompt, function_name)
+            scored_functions.append((score, function_name))
 
-            if score > best_score:
-                best_score = score
-                best_name = function_name
+        scored_functions.sort(reverse=True)
 
-        return best_name
+        top_function_names: list[str] = []
+
+        for _, function_name in scored_functions[:top_n]:
+            top_function_names.append(function_name)
+
+        return top_function_names

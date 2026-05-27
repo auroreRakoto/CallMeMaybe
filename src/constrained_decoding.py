@@ -22,6 +22,7 @@ class ConstrainedDecoder(BaseModel):
 
     max_candidates: int = 1024
     max_values_per_parameter: int = 10
+    top_functions: int = 3
 
     def build_context_prompt(self, user_prompt: str) -> str:
         """Build the prompt used as context before constrained decoding."""
@@ -243,34 +244,6 @@ class ConstrainedDecoder(BaseModel):
 
         return parameter_objects
 
-    def build_valid_call_candidates(
-        self,
-        prompt: str,
-    ) -> list[dict[str, Any]]:
-        """Build all valid function call candidates."""
-        candidates: list[dict[str, Any]] = []
-
-        for function_definition in self.functions:
-            function_name = str(function_definition.get("name", ""))
-            parameter_objects = self.build_parameter_objects(
-                prompt,
-                function_definition,
-            )
-
-            for parameters in parameter_objects:
-                candidates.append(
-                    {
-                        "prompt": prompt,
-                        "name": function_name,
-                        "parameters": parameters,
-                    }
-                )
-
-                if len(candidates) >= self.max_candidates:
-                    return candidates
-
-        return candidates
-
     def candidate_to_json(self, candidate: dict[str, Any]) -> str:
         """Convert a candidate to a stable JSON string."""
         ordered_candidate = {
@@ -376,16 +349,30 @@ class ConstrainedDecoder(BaseModel):
             functions=self.functions,
         )
 
-        selected_function_name = function_selector.choose_function(prompt)
-        selected_function = function_selector.get_function_by_name(
-            selected_function_name,
+        selected_function_names = function_selector.choose_top_functions(
+            prompt=prompt,
+            top_n=self.top_functions,
         )
 
+        candidates: list[dict[str, Any]] = []
+
+        for function_name in selected_function_names:
+            selected_function = function_selector.get_function_by_name(
+                function_name,
+            )
+
+            candidates.extend(
+                self.build_candidates_for_function(
+                    prompt=prompt,
+                    function_definition=selected_function,
+                )
+            )
+
+            if len(candidates) >= self.max_candidates:
+                candidates = candidates[: self.max_candidates]
+                break
+
         context_prompt = self.build_context_prompt(prompt)
-        candidates = self.build_candidates_for_function(
-            prompt=prompt,
-            function_definition=selected_function,
-        )
 
         return self.constrained_decode_from_candidates(
             context_prompt,
